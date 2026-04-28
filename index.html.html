@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>中医病例生成器</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', '微软雅黑', sans-serif;
+            background: #f0f5ee;
+            display: flex;
+            justify-content: center;
+            padding: 12px;
+            min-height: 100vh;
+        }
+        .container {
+            width: 100%;
+            max-width: 500px;
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 8px 30px rgba(0,0,0,0.06);
+            padding: 20px 16px 30px;
+        }
+        h1 {
+            text-align: center;
+            color: #2e5a3e;
+            font-size: 24px;
+            margin-bottom: 18px;
+        }
+        .setup-box {
+            background: #f8faf7;
+            border-radius: 12px;
+            padding: 12px;
+            margin-bottom: 16px;
+        }
+        .setup-box summary {
+            font-weight: 700;
+            color: #3a5a40;
+            font-size: 15px;
+            cursor: pointer;
+        }
+        .setup-box label {
+            display: block;
+            margin-top: 10px;
+            font-size: 14px;
+            font-weight: 600;
+            color: #3a4a3f;
+        }
+        .setup-box input {
+            width: 100%;
+            padding: 10px 12px;
+            margin-top: 4px;
+            border: 1px solid #c8d6c0;
+            border-radius: 10px;
+            font-size: 15px;
+            background: white;
+        }
+        .setup-box small {
+            color: #777;
+            display: block;
+            margin-top: 4px;
+        }
+        .btn-row {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 16px;
+        }
+        .btn {
+            flex: 1;
+            padding: 14px 10px;
+            border: none;
+            border-radius: 30px;
+            font-size: 16px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: 0.2s;
+            color: white;
+            text-align: center;
+            background: #4a7c59;
+        }
+        .btn:active { opacity: 0.85; }
+        .btn.record-btn { background: #4a7c59; }
+        .btn.record-btn.recording { background: #c0392b; }
+        .btn.generate-btn { background: #3a5a40; }
+        .btn:disabled { background: #aab; }
+
+        textarea {
+            width: 100%;
+            height: 160px;
+            padding: 12px;
+            border: 1px solid #d9e0d5;
+            border-radius: 12px;
+            font-size: 15px;
+            background: #fafbfa;
+            resize: vertical;
+            margin-bottom: 12px;
+            line-height: 1.5;
+        }
+        .result-box {
+            background: #f9fcf8;
+            border: 1px solid #c8dcc8;
+            border-radius: 12px;
+            padding: 16px;
+            white-space: pre-wrap;
+            font-size: 15px;
+            line-height: 1.75;
+            color: #2e3b2e;
+            min-height: 100px;
+            word-break: break-word;
+        }
+        .result-box:empty::before {
+            content: "生成的病例将显示在这里...";
+            color: #aaa;
+        }
+        .action-row {
+            display: flex;
+            gap: 10px;
+            margin-top: 12px;
+        }
+        .action-btn {
+            flex: 1;
+            padding: 12px;
+            border-radius: 25px;
+            border: 1px solid #b0c5a8;
+            background: white;
+            color: #2e5a3e;
+            font-weight: 600;
+            font-size: 15px;
+            cursor: pointer;
+        }
+        .action-btn:active { background: #e8f0e4; }
+        .toast {
+            position: fixed;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #333;
+            color: white;
+            padding: 10px 24px;
+            border-radius: 20px;
+            font-size: 14px;
+            opacity: 0;
+            transition: opacity 0.3s;
+            z-index: 999;
+        }
+        .toast.show { opacity: 1; }
+        .warning {
+            background: #fff3cd;
+            color: #856404;
+            padding: 10px;
+            border-radius: 8px;
+            margin: 10px 0;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🌿 中医看诊病例生成</h1>
+
+        <!-- API Key 可折叠区 -->
+        <details class="setup-box" id="setupDetails">
+            <summary>⚙️ 设置 API Key （点击展开）</summary>
+            <label for="apiKey">DeepSeek API Key</label>
+            <input type="password" id="apiKey" placeholder="sk-xxxxxxxxxxxxxxxx" autocomplete="off">
+            <small>Key 仅保存在您手机本地，<a href="https://platform.deepseek.com" target="_blank">点此获取</a></small>
+        </details>
+
+        <!-- 录音按钮区 -->
+        <div class="btn-row">
+            <button id="recordBtn" class="btn record-btn">🎤 开始录音</button>
+            <button id="generateBtn" class="btn generate-btn">📋 生成病例</button>
+        </div>
+
+        <!-- 转写或手动输入区域 -->
+        <textarea id="transcript" placeholder="点击“开始录音”说话，或手动输入/修改医患对话内容...
+（也可使用键盘右下角🎤听写）"></textarea>
+
+        <!-- 结果展示 -->
+        <div class="result-box" id="caseResult"></div>
+
+        <!-- 操作按钮 -->
+        <div class="action-row">
+            <button class="action-btn" id="copyBtn">📋 复制病例</button>
+            <button class="action-btn" id="saveBtn">💾 保存为文件</button>
+        </div>
+        <div id="statusMsg" style="margin-top:8px; font-size:14px; color:#666; text-align:center;"></div>
+    </div>
+
+    <!-- Toast 提示 -->
+    <div class="toast" id="toast"></div>
+
+    <script>
+        (function() {
+            // DOM 元素
+            const apiKeyInput = document.getElementById('apiKey');
+            const recordBtn = document.getElementById('recordBtn');
+            const generateBtn = document.getElementById('generateBtn');
+            const transcriptTextarea = document.getElementById('transcript');
+            const caseResultDiv = document.getElementById('caseResult');
+            const statusMsg = document.getElementById('statusMsg');
+            const copyBtn = document.getElementById('copyBtn');
+            const saveBtn = document.getElementById('saveBtn');
+            const toast = document.getElementById('toast');
+
+            let recognition = null;
+            let isRecording = false;
+            let finalTranscript = '';
+
+            // ---------- 本地存储 API Key ----------
+            const savedKey = localStorage.getItem('deepseek_med_key');
+            if (savedKey) {
+                apiKeyInput.value = savedKey;
+                // 自动收起设置区
+                document.getElementById('setupDetails').open = false;
+            }
+            apiKeyInput.addEventListener('input', () => {
+                const key = apiKeyInput.value.trim();
+                if (key) localStorage.setItem('deepseek_med_key', key);
+                else localStorage.removeItem('deepseek_med_key');
+            });
+
+            // ---------- 语音识别 (Web Speech API) ----------
+            function initSpeechRecognition() {
+                const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+                if (!SpeechRecognition) {
+                    showToast('当前浏览器不支持录音，请用键盘听写或手动输入');
+                    recordBtn.disabled = true;
+                    return null;
+                }
+                const rec = new SpeechRecognition();
+                rec.lang = 'zh-CN';
+                rec.interimResults = true;
+                rec.continuous = true;
+                rec.maxAlternatives = 1;
+
+                rec.onstart = () => {
+                    isRecording = true;
+                    recordBtn.textContent = '⏹️ 停止录音';
+                    recordBtn.classList.add('recording');
+                    statusMsg.textContent = '🔴 正在录音，请说话...';
+                };
+
+                rec.onresult = (event) => {
+                    let interim = '';
+                    for (let i = event.resultIndex; i < event.results.length; i++) {
+                        const result = event.results[i];
+                        if (result.isFinal) {
+                            finalTranscript += result[0].transcript;
+                        } else {
+                            interim += result[0].transcript;
+                        }
+                    }
+                    transcriptTextarea.value = finalTranscript + interim;
+                };
+
+                rec.onerror = (event) => {
+                    console.error('语音错误:', event.error);
+                    if (event.error === 'no-speech') {
+                        statusMsg.textContent = '未检测到语音，请继续说话...';
+                    } else if (event.error === 'aborted' || event.error === 'not-allowed') {
+                        stopRecording();
+                        showToast('录音权限被拒绝，请允许麦克风或使用键盘听写');
+                    } else {
+                        stopRecording();
+                        showToast('语音识别出错: ' + event.error);
+                    }
+                };
+
+                rec.onend = () => {
+                    if (isRecording) {
+                        // 长时间无声自动结束，重置按钮状态
+                        stopRecording();
+                    }
+                };
+
+                return rec;
+            }
+
+            function stopRecording() {
+                if (recognition) {
+                    try { recognition.stop(); } catch(e) {}
+                }
+                isRecording = false;
+                recordBtn.textContent = '🎤 开始录音';
+                recordBtn.classList.remove('recording');
+                statusMsg.textContent = '录音已结束';
+            }
+
+            recordBtn.addEventListener('click', () => {
+                // 检查 API Key 是否填写（不作为强制，但提醒）
+                if (!apiKeyInput.value.trim()) {
+                    showToast('请先填写 API Key（在设置中展开）');
+                    document.getElementById('setupDetails').open = true;
+                    return;
+                }
+
+                if (!recognition) {
+                    recognition = initSpeechRecognition();
+                    if (!recognition) {
+                        // 不支持，显示替代方案提示
+                        transcriptTextarea.placeholder = '此浏览器不支持网页录音，请使用键盘上的🎤听写功能，或直接输入文字';
+                        return;
+                    }
+                }
+
+                if (isRecording) {
+                    stopRecording();
+                } else {
+                    finalTranscript = '';
+                    transcriptTextarea.value = '';
+                    try {
+                        recognition.start();
+                    } catch (e) {
+                        showToast('无法启动录音: ' + e.message);
+                    }
+                }
+            });
+
+            // ---------- 生成病例 ----------
+            generateBtn.addEventListener('click', async () => {
+                const apiKey = apiKeyInput.value.trim();
+                if (!apiKey) {
+                    showToast('请先填写 API Key');
+                    document.getElementById('setupDetails').open = true;
+                    return;
+                }
+                const userText = transcriptTextarea.value.trim();
+                if (!userText) {
+                    showToast('请先录音或输入对话内容');
+                    return;
+                }
+
+                caseResultDiv.textContent = '';
+                statusMsg.textContent = '⏳ 正在生成病例...';
+                generateBtn.disabled = true;
+
+                const systemPrompt = `你是一位资深中医助手。请根据以下医患对话的文字记录，整理成一份严格规范的中医门诊病例。
+病例必须严格包含以下部分（按顺序）：
+1. 主诉（主要症状及持续时间）
+2. 现病史（发病经过、诊疗情况）
+3. 即刻下症（当前症状，必须包含望、闻、问、切四诊信息）
+4. 既往史（需明确标出，若无则写“无”）
+5. 中医诊断（病名、证型）
+6. 治法
+7. 方药（方名、具体药物名称、剂量、用法）
+8. 医嘱（生活调摄建议）
+
+要求：语言专业、简洁，直接输出病例内容，不要任何多余的解释和前后缀。`;
+
+                try {
+                    const response = await fetch('https://api.deepseek.com/chat/completions', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Authorization': `Bearer ${apiKey}`
+                        },
+                        body: JSON.stringify({
+                            model: 'deepseek-chat',
+                            messages: [
+                                { role: 'system', content: systemPrompt },
+                                { role: 'user', content: `医患对话记录：\n${userText}` }
+                            ],
+                            temperature: 0.3,
+                            max_tokens: 2048,
+                            stream: false
+                        })
+                    });
+
+                    if (!response.ok) {
+                        const err = await response.json().catch(() => ({}));
+                        throw new Error(err.error?.message || `错误 ${response.status}`);
+                    }
+
+                    const data = await response.json();
+                    const caseText = data.choices[0].message.content;
+                    caseResultDiv.textContent = caseText;
+                    statusMsg.textContent = '✅ 病例生成成功';
+                } catch (err) {
+                    caseResultDiv.textContent = '';
+                    showToast('DeepSeek 调用失败: ' + err.message);
+                    statusMsg.textContent = '生成失败，请重试';
+                } finally {
+                    generateBtn.disabled = false;
+                }
+            });
+
+            // ---------- 复制病例 ----------
+            copyBtn.addEventListener('click', () => {
+                const text = caseResultDiv.textContent;
+                if (!text) {
+                    showToast('请先生成病例');
+                    return;
+                }
+                navigator.clipboard.writeText(text).then(() => {
+                    showToast('已复制到剪贴板');
+                }).catch(() => {
+                    // 降级方案
+                    const ta = document.createElement('textarea');
+                    ta.value = text;
+                    document.body.appendChild(ta);
+                    ta.select();
+                    document.execCommand('copy');
+                    document.body.removeChild(ta);
+                    showToast('已复制');
+                });
+            });
+
+            // ---------- 保存为文件（iOS 微信内可用） ----------
+            saveBtn.addEventListener('click', () => {
+                const text = caseResultDiv.textContent;
+                if (!text) {
+                    showToast('请先生成病例');
+                    return;
+                }
+                const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = '中医病例_' + new Date().toISOString().slice(0,10) + '.txt';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                // 在微信内可能直接预览，用户可长按保存或“用其他应用打开”
+                showToast('文件已生成，可分享或保存');
+            });
+
+            // ---------- Toast 工具 ----------
+            function showToast(msg) {
+                toast.textContent = msg;
+                toast.classList.add('show');
+                clearTimeout(toast._timeout);
+                toast._timeout = setTimeout(() => {
+                    toast.classList.remove('show');
+                }, 2000);
+            }
+
+            // 页面卸载时停止录音
+            window.addEventListener('beforeunload', () => {
+                if (recognition && isRecording) stopRecording();
+            });
+
+            // 初始化时检测是否支持录音，若支持则尝试请求权限（可选）
+            window.addEventListener('load', () => {
+                if (!(window.SpeechRecognition || window.webkitSpeechRecognition)) {
+                    transcriptTextarea.placeholder = '此浏览器不支持网页录音，请使用键盘上的🎤听写功能，或直接输入文字';
+                }
+            });
+        })();
+    </script>
+</body>
+</html>
